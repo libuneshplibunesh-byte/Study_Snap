@@ -10,6 +10,46 @@ if (!process.env.GEMINI_API_KEY) {
 
 const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
 
+const MODELS = ["gemini-2.5-flash", "gemini-2.5-flash", "gemini-2.5-pro"];
+
+async function generateWithRetry(prompt: string, log: { error: (obj: object, msg: string) => void }): Promise<string> {
+  const maxAttempts = 4;
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    const model = MODELS[Math.min(attempt, MODELS.length - 1)];
+    try {
+      const response = await ai.models.generateContent({
+        model,
+        contents: [{ role: "user", parts: [{ text: prompt }] }],
+        config: {
+          maxOutputTokens: 8192,
+          responseMimeType: "application/json",
+        },
+      });
+      const raw = response.text;
+      if (!raw) throw new Error("Empty response from Gemini");
+      return raw;
+    } catch (err: unknown) {
+      const isRetryable =
+        err instanceof Error &&
+        (err.message.includes("503") ||
+          err.message.includes("UNAVAILABLE") ||
+          err.message.includes("overloaded") ||
+          err.message.includes("high demand") ||
+          err.message.includes("429") ||
+          err.message.includes("RESOURCE_EXHAUSTED"));
+
+      if (isRetryable && attempt < maxAttempts - 1) {
+        const delay = 1000 * (attempt + 1);
+        log.error({ err, attempt, delay }, "Gemini transient error, retrying");
+        await new Promise((r) => setTimeout(r, delay));
+        continue;
+      }
+      throw err;
+    }
+  }
+  throw new Error("All retry attempts exhausted");
+}
+
 router.post("/simplify", async (req, res) => {
   const parsed = SimplifyTextBody.safeParse(req.body);
   if (!parsed.success) {
@@ -44,21 +84,7 @@ Text to analyze:
 ${text}`;
 
   try {
-    const response = await ai.models.generateContent({
-      model: "gemini-2.5-flash",
-      contents: [{ role: "user", parts: [{ text: prompt }] }],
-      config: {
-        maxOutputTokens: 8192,
-        responseMimeType: "application/json",
-      },
-    });
-
-    const raw = response.text;
-    if (!raw) {
-      res.status(500).json({ error: "No response from Gemini." });
-      return;
-    }
-
+    const raw = await generateWithRetry(prompt, req.log);
     const result = JSON.parse(raw);
 
     if (!result.summary || !Array.isArray(result.questions)) {
