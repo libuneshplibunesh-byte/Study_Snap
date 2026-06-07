@@ -10,6 +10,8 @@ servers:
 tags:
   - name: health
     description: Health operations
+  - name: simplify
+    description: Text simplification and quiz generation
 paths:
   /healthz:
     get:
@@ -24,6 +26,37 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthStatus"
+  /simplify:
+    post:
+      operationId: simplifyText
+      tags: [simplify]
+      summary: Simplify text and generate quiz
+      description: Sends text to Gemini to get a 3-sentence summary and 3 multiple-choice questions
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SimplifyInput"
+      responses:
+        "200":
+          description: Summary and quiz questions
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SimplifyResult"
+        "400":
+          description: Bad request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
 components:
   schemas:
     HealthStatus:
@@ -33,4 +66,62 @@ components:
           type: string
       required:
         - status
-
+    SimplifyInput:
+      type: object
+      required:
+        - text
+      properties:
+        text:
+          type: string
+          minLength: 10
+          description: The text to simplify and generate questions from
+    QuizOption:
+      type: object
+      required:
+        - label
+        - text
+      properties:
+        label:
+          type: string
+          description: Option label (A, B, C, D)
+        text:
+          type: string
+          description: Option text
+    QuizQuestion:
+      type: object
+      required:
+        - question
+        - options
+        - correctLabel
+      properties:
+        question:
+          type: string
+          description: The question text
+        options:
+          type: array
+          items:
+            $ref: "#/components/schemas/QuizOption"
+        correctLabel:
+          type: string
+          description: Label of the correct answer (A, B, C, or D)
+    SimplifyResult:
+      type: object
+      required:
+        - summary
+        - questions
+      properties:
+        summary:
+          type: string
+          description: A 3-sentence summary of the input text
+        questions:
+          type: array
+          items:
+            $ref: "#/components/schemas/QuizQuestion"
+          description: Three multiple-choice questions to test understanding
+    ErrorResponse:
+      type: object
+      required:
+        - error
+      properties:
+        error:
+          type: string
